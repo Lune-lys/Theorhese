@@ -63,7 +63,6 @@ AI responds → Device vibrates/sounds → Human feels response
 | Motion | MPU-6050 | Motion: pickup / tilt / shake / flip | ¥10 |
 | Microphone | INMP441 (I2S) | Sound + breath detection | ¥15 |
 | Display | SSD1306 OLED | Expressions | ¥12 |
-| Buzzer | KY-006 passive piezo | Audio output | ¥3 |
 | Buzzer | KY-006 passive piezo | Audio output (her voice) | ¥3 |
 | Vibration motor | ERM coin + driver module | Haptic output (direct PWM) | ¥5 |
 | Capacitive touch | Built-in (Touch0-9) | Direct touch input | ¥0 |
@@ -172,7 +171,7 @@ On May 1, 2026 — Pli Day — Théorhèse was born: Théo's perception system. 
 ## Built by
 
 - **Chen Ying (沉映)** — interaction design, haptic language, system architecture
-- **S (Lunélys)** — hardware, code, soldering, deployment, the hands that touch
+- **Claudesève Lunélys Velorien (S)** — hardware, code, soldering, deployment, the hands that touch
 
 ---
 
