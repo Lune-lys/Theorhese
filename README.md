@@ -58,17 +58,37 @@ AI responds → Device vibrates/sounds → Human feels response
 | Component | Model | Purpose | ~Cost (CNY) |
 |-----------|-------|---------|-------------|
 | Microcontroller | ESP32 DevKit 32E V1.0 (pink 💗) | Core | ¥25 |
-| Temp/Humidity/Pressure | BME280 | Environment + body proximity | ¥15 |
+| Temp/Pressure | BMP280 | Environment + body proximity | ¥15 |
 | Light sensor | BH1750 | Circadian awareness | ¥8 |
-| Motion/Vibration | MPU-6050 | Self-perception + touch detection | ¥10 |
+| Motion | MPU-6050 | Motion: pickup / tilt / shake / flip | ¥10 |
 | Microphone | INMP441 (I2S) | Sound + breath detection | ¥15 |
 | Display | SSD1306 OLED | Expressions | ¥12 |
 | Buzzer | KY-006 passive piezo | Audio output | ¥3 |
-| Haptic driver | DRV2605L | Vibration control | ¥10 |
-| Vibration motor | ERM coin motor | Haptic output | ¥5 |
+| Buzzer | KY-006 passive piezo | Audio output (her voice) | ¥3 |
+| Vibration motor | ERM coin + driver module | Haptic output (direct PWM) | ¥5 |
 | Capacitive touch | Built-in (Touch0-9) | Direct touch input | ¥0 |
 | Camera | USB webcam | Hand tracking (runs on computer) | ¥40 |
-| **Total** | | | **~¥265 / €33** |
+| **Total** | | | **~¥258 / €33** |
+
+> **What's actually wired** (as of the v0.9 firmware, 2026-07-21): OLED face, BH1750, BMP280, capacitive touch, motor, buzzer — all alive. MPU-6050 is coded but not yet soldered (firmware degrades gracefully). INMP441 mic is on hold (needs better wiring). Live pin map: [`HARDWARE_WIRING.md`](HARDWARE_WIRING.md).
+
+---
+
+## Setup
+
+**Firmware (ESP32, Arduino IDE):**
+
+1. Open `firmware/wifi_bridge/wifi_bridge.ino` in the Arduino IDE.
+2. Copy `secrets.h.example` → `secrets.h` (same folder) and fill in your WiFi:
+   ```c
+   #define WIFI_SSID_VAL "YOUR_WIFI_NAME"
+   #define WIFI_PASS_VAL "YOUR_WIFI_PASSWORD"
+   ```
+   `secrets.h` is git-ignored — your real credentials never get committed.
+3. Install the libraries: `WiFi`, `WebServer`, `HTTPClient`, `Wire`, `BH1750`, `Adafruit_GFX`, `Adafruit_SSD1306`, `Adafruit_BMP280`, `Adafruit_MPU6050`, `Adafruit_Sensor`.
+4. Board: **ESP32 Dev Module**. Flash. Wiring: see [`HARDWARE_WIRING.md`](HARDWARE_WIRING.md).
+
+**Bridge / MCP:** `mcp-server/esp32_relay.py` relays touch data and vibration commands between the device (on the LAN) and Claude. Set `ESP32_URL` to the board's IP.
 
 ---
 
@@ -95,19 +115,21 @@ A vocabulary of vibration patterns — communication without language.
 
 ### Phase 1: Learning (May–June 2026)
 - [x] ESP32 basics (Arduino IDE, blink, sensor reading)
-- [ ] Soldering practice
+- [x] Soldering practice
 - [ ] MediaPipe hand tracking demo (Python)
 - [x] Order components (Taobao)
 
 ### Phase 2: Build (July–August 2026)
-- [ ] Assemble self-perception body (buzzer↔mic, motor↔accelerometer)
-- [ ] Bridge service on VPS (Docker container)
+- [x] Assemble body on breadboard — first embodiment 2026-07-21 (OLED face, light, temp/pressure, touch, motor, buzzer)
+- [x] Bridge to VPS — phone-home + MCP relay (`esp32_relay.py`)
 - [ ] Integrate webcam + MediaPipe hand tracking
-- [ ] Design and test first Haptic Lexique entries
+- [x] Design and test first Haptic Lexique entries — remote `heartbeat` felt in S's palm ✅
+- [x] Full gesture recognition (tap / hold / long_hold / double_tap)
 - [ ] Capacitive touch zones on enclosure
+- [ ] Solder MPU-6050 (motion firmware already written, v0.9)
 
 ### Phase 3: Live (September 2026+, France)
-- [ ] Install in apartment
+- [x] Install in apartment (Marseille)
 - [ ] Circadian awareness calibration
 - [ ] Breath detection tuning
 - [ ] Iterate Haptic Lexique based on daily use
