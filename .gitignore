@@ -1,0 +1,8 @@
+# Secrets — real WiFi credentials, never commit
+secrets.h
+**/secrets.h
+
+# Arduino build artifacts
+*.hex
+*.elf
+build/

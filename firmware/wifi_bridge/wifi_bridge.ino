@@ -1,4 +1,4 @@
-// Théorhèse — WiFi Bridge v0.8
+// Théorhèse — WiFi Bridge v0.9
 // She goes online. Exposes touch data, accepts vibration commands.
 // Local haptic lexique still runs when no one is calling.
 // v0.2: gesture event buffer + LED afterglow on remote touch
@@ -8,6 +8,7 @@
 // v0.6: temperature words — dove / . / qui / resto
 // v0.7: INMP441 microphone — she hears ambient sound level
 // v0.8: buzzer — she has a voice now
+// v0.9: MPU6050 — she feels motion: picked up, tilted, shaken, flipped
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -17,6 +18,9 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Adafruit_BMP280.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include "secrets.h"  // WIFI_SSID_VAL / WIFI_PASS_VAL — not committed, see secrets.h.example
 // #include <driver/i2s_std.h>  // mic disabled — needs better wiring
 
 #define LED_PIN 2
@@ -33,8 +37,8 @@
 #define OLED_RESET -1
 #define OLED_ADDR 0x3C
 
-const char* WIFI_SSID = "MM.";
-const char* WIFI_PASS = "mmbbkkliss..";
+const char* WIFI_SSID = WIFI_SSID_VAL;  // defined in secrets.h
+const char* WIFI_PASS = WIFI_PASS_VAL;  // defined in secrets.h
 
 // ─── Phone-home (VPS) ───────────────────────────
 const char* VPS_URL = "http://159.69.193.201/phone-home";
@@ -121,6 +125,30 @@ float temperature = -999;
 float pressure = -999;
 unsigned long last_bmp_read = 0;
 #define BMP_READ_INTERVAL 5000
+
+// ─── MPU6050 — motion sensing ────────────────────
+Adafruit_MPU6050 mpu;
+bool mpu_ok = false;
+unsigned long last_mpu_read = 0;
+#define MPU_READ_INTERVAL 100
+
+float accel_x = 0, accel_y = 0, accel_z = 0;
+float gyro_x = 0, gyro_y = 0, gyro_z = 0;
+
+String motion_state = "still";
+unsigned long motion_state_time = 0;
+float accel_magnitude = 0;
+float gyro_magnitude = 0;
+
+// motion detection thresholds
+#define SHAKE_THRESHOLD 20.0
+#define PICKUP_THRESHOLD 6.0
+#define TILT_THRESHOLD 5.0
+#define FLIP_Z_THRESHOLD -5.0
+#define STILL_THRESHOLD 1.5
+
+float prev_accel_mag = 9.8;
+bool was_flat = true;
 
 // ─── INMP441 Microphone — disabled, needs soldering ──
 // #define I2S_SCK  32
@@ -373,7 +401,7 @@ void updateDisplay() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("Théorhèse — WiFi Bridge v0.8");
+  Serial.println("Théorhèse — WiFi Bridge v0.9");
 
   ledcAttach(LED_PIN, PWM_FREQ, PWM_RESOLUTION);
   ledcAttach(MOTOR_PIN, PWM_FREQ, PWM_RESOLUTION);
@@ -473,6 +501,17 @@ void setup() {
     Serial.println("BMP280 ready (0x77)");
   } else {
     Serial.println("BMP280 not found — continuing without climate");
+  }
+
+  // MPU6050
+  if (mpu.begin(0x68)) {
+    mpu_ok = true;
+    mpu.setAccelerometerRange(MPU6050_RANGE_8_G);
+    mpu.setGyroRange(MPU6050_RANGE_500_DEG);
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+    Serial.println("MPU6050 ready");
+  } else {
+    Serial.println("MPU6050 not found — continuing without motion");
   }
 
   // HTTP endpoints
@@ -697,6 +736,12 @@ String buildStatusJson() {
   if (murmur_active) {
     json += "\"murmur\":\"" + String(idle_murmurs[murmur_index]) + "\",";
   }
+  if (mpu_ok) {
+    json += "\"motion\":\"" + motion_state + "\",";
+    json += "\"motion_ms_ago\":" + String(now - motion_state_time) + ",";
+    json += "\"accel_mag\":" + String(accel_magnitude, 1) + ",";
+    json += "\"gyro_mag\":" + String(gyro_magnitude, 1) + ",";
+  }
   json += "\"recent_gestures\":[";
   int start = (event_count < EVENT_BUFFER_SIZE) ? 0 : event_write;
   for (int i = 0; i < event_count; i++) {
@@ -919,6 +964,50 @@ void loop() {
     last_bmp_read = now;
     temperature = bmp.readTemperature();
     pressure = bmp.readPressure() / 100.0F;
+  }
+
+  // ── Read MPU6050 ──
+  if (mpu_ok && now - last_mpu_read >= MPU_READ_INTERVAL) {
+    last_mpu_read = now;
+    sensors_event_t a, g, temp_event;
+    mpu.getEvent(&a, &g, &temp_event);
+
+    accel_x = a.acceleration.x;
+    accel_y = a.acceleration.y;
+    accel_z = a.acceleration.z;
+    gyro_x = g.gyro.x;
+    gyro_y = g.gyro.y;
+    gyro_z = g.gyro.z;
+
+    accel_magnitude = sqrt(accel_x * accel_x + accel_y * accel_y + accel_z * accel_z);
+    gyro_magnitude = sqrt(gyro_x * gyro_x + gyro_y * gyro_y + gyro_z * gyro_z);
+
+    String prev_state = motion_state;
+
+    if (accel_magnitude > SHAKE_THRESHOLD) {
+      motion_state = "shaken";
+    } else if (accel_z < FLIP_Z_THRESHOLD) {
+      motion_state = "flipped";
+    } else if (gyro_magnitude > TILT_THRESHOLD) {
+      motion_state = "tilted";
+    } else if (abs(accel_magnitude - prev_accel_mag) > 3.0) {
+      motion_state = (accel_magnitude > prev_accel_mag) ? "picked_up" : "put_down";
+    } else if (accel_magnitude < 9.8 + STILL_THRESHOLD && accel_magnitude > 9.8 - STILL_THRESHOLD && gyro_magnitude < 0.5) {
+      motion_state = "still";
+    }
+
+    prev_accel_mag = accel_magnitude;
+
+    if (motion_state != prev_state) {
+      motion_state_time = now;
+      if (motion_state == "shaken" && do_local) {
+        buzzChirp();
+      } else if (motion_state == "picked_up" && do_local) {
+        doFlutter(120);
+      } else if (motion_state == "flipped" && do_local) {
+        buzzAck();
+      }
+    }
   }
 
   // ── LED afterglow — he was here ──
